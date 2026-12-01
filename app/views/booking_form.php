@@ -75,9 +75,9 @@ $maxRanges = booking_max_ranges();
     <label>Timezone
       <select name="tz" data-tz-select <?= $isEdit ? '' : 'data-autotz' ?>>
         <?php foreach (common_timezones() as $z): ?>
-          <option value="<?= e($z) ?>" <?= $z === $tz ? 'selected' : '' ?>><?= e($z) ?></option>
+          <option value="<?= e($z) ?>" <?= $z === $tz ? 'selected' : '' ?>><?= e(tz_label($z)) ?></option>
         <?php endforeach; ?>
-        <?php if (!in_array($tz, common_timezones(), true)): ?><option value="<?= e($tz) ?>" selected><?= e($tz) ?></option><?php endif; ?>
+        <?php if (!in_array($tz, common_timezones(), true)): ?><option value="<?= e($tz) ?>" selected><?= e(tz_label($tz)) ?></option><?php endif; ?>
       </select>
     </label>
   </div>

@@ -25,8 +25,8 @@ $hasLogo = (string)setting('logo_file', '') !== '';
   <div class="row-2">
     <label>Default timezone
       <select name="default_tz" data-tz-select>
-        <?php foreach (common_timezones() as $z): ?><option value="<?= e($z) ?>" <?= $z === $tz ? 'selected' : '' ?>><?= e($z) ?></option><?php endforeach; ?>
-        <?php if (!in_array($tz, common_timezones(), true)): ?><option value="<?= e($tz) ?>" selected><?= e($tz) ?></option><?php endif; ?>
+        <?php foreach (common_timezones() as $z): ?><option value="<?= e($z) ?>" <?= $z === $tz ? 'selected' : '' ?>><?= e(tz_label($z)) ?></option><?php endforeach; ?>
+        <?php if (!in_array($tz, common_timezones(), true)): ?><option value="<?= e($tz) ?>" selected><?= e(tz_label($tz)) ?></option><?php endif; ?>
       </select>
     </label>
     <label>Max responses per poll

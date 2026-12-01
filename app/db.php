@@ -192,6 +192,15 @@ function migrate(PDO $db): void {
     if (!$hasShowIndividual) {
         $db->exec("ALTER TABLE polls ADD COLUMN show_individual INTEGER NOT NULL DEFAULT 0");
     }
+
+    // Per-organizer dismissal of the BC time zone notice. Existing users start at 0 (not dismissed).
+    $hasBcNotice = false;
+    foreach ($db->query('PRAGMA table_info(users)') as $col) {
+        if ($col['name'] === 'bc_notice_dismissed') { $hasBcNotice = true; break; }
+    }
+    if (!$hasBcNotice) {
+        $db->exec("ALTER TABLE users ADD COLUMN bc_notice_dismissed INTEGER NOT NULL DEFAULT 0");
+    }
 }
 
 /** Read a setting (cached per request). */

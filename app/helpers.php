@@ -139,10 +139,55 @@ function random_token(int $bytes = 16): string {
 function common_timezones(): array {
     return [
         'UTC',
-        'Pacific/Honolulu', 'America/Anchorage', 'America/Los_Angeles', 'America/Denver',
+        'Pacific/Honolulu', 'America/Anchorage', BC_TZ, 'America/Los_Angeles', 'America/Denver',
         'America/Chicago', 'America/New_York', 'America/Toronto', 'America/Sao_Paulo',
         'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Madrid', 'Europe/Athens',
         'Africa/Lagos', 'Africa/Johannesburg', 'Asia/Jerusalem', 'Asia/Dubai', 'Asia/Kolkata',
         'Asia/Bangkok', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland',
     ];
+}
+
+/** Picker label for a zone id. */
+function tz_label(string $tz): string {
+    return $tz === BC_TZ ? 'Pacific Time, BC (no clock change)' : $tz;
+}
+
+/*
+ * British Columbia rule. BC's 2026-03-08 spring forward (02:00 PST, 10:00 UTC) was its last
+ * clock change; it stays on UTC-7 from then on. Checked against IANA tzdb 2026f (the rule
+ * first shipped in 2026b). Hosts with older data still move America/Vancouver back to UTC-8
+ * each November, so every server-side conversion goes through tz_zone_at() or local_to_utc().
+ * The browser copy of this rule is in assets/app.js.
+ */
+const BC_TZ = 'America/Vancouver';
+const BC_FIXED_FROM = 1772964000; // 2026-03-08 10:00 UTC
+// UTC-7 all year with the MST abbreviation current tzdb gives BC; no DST since 1968.
+const BC_FIXED_ZONE = 'America/Phoenix';
+
+/** The zone that gives $tz's correct clock at $epoch. */
+function tz_zone_at(string $tz, int $epoch): DateTimeZone {
+    $zone = new DateTimeZone($tz);
+    if ($tz !== BC_TZ || $epoch < BC_FIXED_FROM) return $zone;
+    // Host data that already has the rule answers for itself, so results match it exactly.
+    // Checked in winter: old data is also UTC-7 every summer, just labelled PDT.
+    if ($zone->getOffset(new DateTime('@1800000000')) === -25200) return $zone; // 2027-01-15
+    return new DateTimeZone(BC_FIXED_ZONE);
+}
+
+/** $epoch on the clock of $tz. */
+function tz_local(int $epoch, string $tz): DateTime {
+    return (new DateTime('@' . $epoch))->setTimezone(tz_zone_at($tz, $epoch));
+}
+
+/** Convert a local 'Y-m-d H:i' value in $tz to an absolute UTC epoch. */
+function local_to_utc(string $localDateTime, string $tz): ?int {
+    try {
+        if ($tz === BC_TZ) {
+            $fixed = (new DateTime($localDateTime, new DateTimeZone(BC_FIXED_ZONE)))->getTimestamp();
+            if ($fixed >= BC_FIXED_FROM) return $fixed;
+        }
+        return (new DateTime($localDateTime, new DateTimeZone($tz)))->getTimestamp();
+    } catch (Throwable $e) {
+        return null;
+    }
 }

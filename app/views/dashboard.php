@@ -3,6 +3,7 @@
   <h1>Your polls</h1>
   <a class="btn" href="<?= url('/polls/new') ?>">+ New poll</a>
 </div>
+<?php $back = '/dashboard'; include __DIR__ . '/_bc_notice.php'; ?>
 
 <?php if (!$polls): ?>
   <div class="card empty">

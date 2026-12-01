@@ -1,6 +1,5 @@
 <?php
 /** @var array $page @var array $days @var bool $hasSlots @var string $viewTz @var bool $tzRequested @var bool $tzResolved */
-$zone = new DateTimeZone($viewTz);
 $tzOptions = common_timezones();
 foreach ([(string)$page['tz'], $viewTz] as $z) {
     if (!in_array($z, $tzOptions, true)) $tzOptions[] = $z;
@@ -43,7 +42,7 @@ $jsonFlags = JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP;
         <label class="tz-pick muted small">Show times in
           <select name="tz" aria-label="Display timezone">
             <?php foreach ($tzOptions as $z): ?>
-              <option value="<?= e($z) ?>" <?= $z === $viewTz ? 'selected' : '' ?>><?= e(str_replace('_', ' ', $z)) ?></option>
+              <option value="<?= e($z) ?>" <?= $z === $viewTz ? 'selected' : '' ?>><?= e(str_replace('_', ' ', tz_label($z))) ?></option>
             <?php endforeach; ?>
           </select>
         </label>
@@ -66,7 +65,7 @@ $jsonFlags = JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP;
               <?php foreach ($grp['slots'] as $s):
                 $rid = 't' . (int)$s['start_utc'];
                 $checked = old('start') === (string)$s['start_utc'];
-                $lbl = (new DateTime('@' . $s['start_utc']))->setTimezone($zone)->format('g:i A'); ?>
+                $lbl = tz_local((int)$s['start_utc'], $viewTz)->format('g:i A'); ?>
                 <input type="radio" class="slot-radio" id="<?= $rid ?>" name="start" value="<?= (int)$s['start_utc'] ?>" <?= $checked ? 'checked' : '' ?> required>
                 <?php /* Server-rendered in $viewTz — deliberately not js-time, so app.js can't rewrite a
                         chip out of sync with its day header or the select. Zone changes go through GET. */ ?>

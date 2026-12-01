@@ -199,7 +199,7 @@ ob_start();
   <div class="row-2">
     <label>Default timezone
       <select name="default_tz" data-tz-select data-autotz>
-        <?php foreach (common_timezones() as $z): ?><option value="<?= e($z) ?>" <?= ($z === ($_POST['default_tz'] ?? 'UTC')) ? 'selected' : '' ?>><?= e($z) ?></option><?php endforeach; ?>
+        <?php foreach (common_timezones() as $z): ?><option value="<?= e($z) ?>" <?= ($z === ($_POST['default_tz'] ?? 'UTC')) ? 'selected' : '' ?>><?= e(tz_label($z)) ?></option><?php endforeach; ?>
       </select>
     </label>
     <label>Logo <span class="muted small">(optional)</span><input type="file" name="logo" accept="image/*"></label>

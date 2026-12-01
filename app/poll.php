@@ -31,42 +31,119 @@ function slot_by_id(int $id): ?array {
     return $s->fetch() ?: null;
 }
 
-/** Convert an organizer-local 'Y-m-d H:i' value to an absolute UTC epoch. */
-function local_to_utc(string $localDateTime, string $tz): ?int {
+/** Hidden form value recording what a timed field showed: zone, date, time, and moment. */
+function edit_stamp(int $epoch, string $tz): string {
+    return $tz . '|' . tz_local($epoch, $tz)->format('Y-m-d|H:i') . '|' . $epoch;
+}
+
+/** The stamped moment when the typed date and time still match the stamp, else null. */
+function stamp_moment(string $stamp, string $date, string $time): ?int {
+    $p = explode('|', $stamp);
+    if (count($p) !== 4 || !ctype_digit($p[3]) || $p[1] !== $date || $p[2] !== $time) return null;
     try {
-        $dt = new DateTime($localDateTime, new DateTimeZone($tz));
-        return $dt->getTimestamp();
+        // Trust only a moment that really shows as that date and time in that zone.
+        return edit_stamp((int)$p[3], $p[0]) === $stamp ? (int)$p[3] : null;
     } catch (Throwable $e) {
         return null;
     }
 }
 
 /**
- * Insert slots for a poll from raw input rows.
- * Each row: ['kind'=>'datetime'|'date', 'date'=>'Y-m-d', 'time'=>'H:i', 'duration'=>int]
+ * One form row as a storable slot, or null when the row is unusable.
+ * Row: ['kind'=>'datetime'|'date', 'date'=>'Y-m-d', 'time'=>'H:i', 'duration'=>int, 'was'=>stamp].
+ * A timed row whose date and time still match its stamp keeps the stamped moment, so changing
+ * the poll's zone relabels it instead of moving it. Other times are read in $tz.
  */
+function slot_from_row(array $row, string $tz): ?array {
+    $date = trim((string)($row['date'] ?? ''));
+    if ($date === '') return null;
+    if (($row['kind'] ?? 'datetime') === 'date') {
+        // Readers (exports, ICS) format this value raw, so only a real Y-m-d may be stored.
+        $d = DateTime::createFromFormat('Y-m-d', $date);
+        if (!$d || $d->format('Y-m-d') !== $date) return null;
+        return ['kind' => 'date', 'start_utc' => null, 'date' => $date, 'duration_min' => null];
+    }
+    $time = trim((string)($row['time'] ?? ''));
+    if ($time === '') return null;
+    $epoch = stamp_moment((string)($row['was'] ?? ''), $date, $time) ?? local_to_utc("$date $time", $tz);
+    if ($epoch === null) return null;
+    $dur = (int)($row['duration'] ?? 60);
+    return ['kind' => 'datetime', 'start_utc' => $epoch, 'date' => null, 'duration_min' => $dur > 0 ? $dur : 60];
+}
+
+/** Insert slots for a new poll from raw input rows (see slot_from_row). */
 function replace_slots(int $pollId, string $tz, array $rows): void {
     $db = db();
     $db->prepare('DELETE FROM slots WHERE poll_id = ?')->execute([$pollId]);
     $ins = $db->prepare('INSERT INTO slots(poll_id, kind, start_utc, date, duration_min, sort) VALUES(?,?,?,?,?,?)');
     $sort = 0;
     foreach ($rows as $row) {
-        $date = trim((string)($row['date'] ?? ''));
-        if ($date === '') continue;
-        $kind = ($row['kind'] ?? 'datetime') === 'date' ? 'date' : 'datetime';
-        if ($kind === 'date') {
-            // Readers (exports, ICS) format this value raw, so only a real Y-m-d may be stored.
-            $d = DateTime::createFromFormat('Y-m-d', $date);
-            if (!$d || $d->format('Y-m-d') !== $date) continue;
-            $ins->execute([$pollId, 'date', null, $date, null, $sort++]);
-        } else {
-            $time = trim((string)($row['time'] ?? ''));
-            if ($time === '') continue;
-            $epoch = local_to_utc("$date $time", $tz);
-            if ($epoch === null) continue;
-            $dur = (int)($row['duration'] ?? 60);
-            $ins->execute([$pollId, 'datetime', $epoch, null, $dur > 0 ? $dur : 60, $sort++]);
+        $s = slot_from_row($row, $tz);
+        if ($s) $ins->execute([$pollId, $s['kind'], $s['start_utc'], $s['date'], $s['duration_min'], $sort++]);
+    }
+}
+
+/** What makes two slots the same: real start and duration, or the all-day date. */
+function slot_key(array $s): string {
+    return $s['kind'] === 'date' ? 'd' . $s['date'] : 't' . (int)$s['start_utc'] . '/' . (int)$s['duration_min'];
+}
+
+/**
+ * Match edited rows against the poll's stored slots. A row keeps a stored slot (its id, votes,
+ * and finalized status) when their keys match; each stored slot is kept at most once. A row that
+ * repeats a key already listed adds nothing. Unmatched stored slots are dropped.
+ * Returns keep [id => sort], add [slot + sort], drop [stored slot], votes [dropped id => count],
+ * and clears_final.
+ */
+function plan_slot_edit(int $pollId, string $tz, array $rows): array {
+    $stored = [];
+    foreach (slots_for_poll($pollId) as $s) $stored[slot_key($s)][] = $s;
+    $keep = $add = $listed = [];
+    $sort = 0;
+    foreach ($rows as $row) {
+        $s = slot_from_row($row, $tz);
+        if (!$s) continue;
+        $k = slot_key($s);
+        if (!empty($stored[$k])) {
+            $keep[(int)array_shift($stored[$k])['id']] = $sort++;
+        } elseif (!isset($listed[$k])) {
+            $add[] = $s + ['sort' => $sort++];
         }
+        $listed[$k] = true;
+    }
+    $counts = tally($pollId)['counts'];
+    $drop = $votes = $choices = [];
+    foreach ($stored as $left) {
+        foreach ($left as $s) {
+            $c = $counts[(int)$s['id']];
+            $drop[] = $s;
+            $votes[(int)$s['id']] = $c['yes'] + $c['maybe'] + $c['no'];
+            $choices[(int)$s['id']] = $c;
+        }
+    }
+    $final = (int)(poll_by_id($pollId)['final_slot_id'] ?? 0);
+    return ['keep' => $keep, 'add' => $add, 'drop' => $drop, 'votes' => $votes, 'choices' => $choices,
+            'clears_final' => $final > 0 && isset($votes[$final])];
+}
+
+/** Fingerprint of what an edit would lose; '' when it drops no vote and keeps the final time.
+ *  Includes each answer, so a vote changed after the organizer confirmed asks again. */
+function plan_drop_sig(array $plan): string {
+    if (!array_sum($plan['votes']) && !$plan['clears_final']) return '';
+    return sha1((string)json_encode([$plan['choices'], $plan['clears_final']]));
+}
+
+function apply_slot_edit(int $pollId, array $plan): void {
+    $db = db();
+    $sort = $db->prepare('UPDATE slots SET sort = ? WHERE id = ?');
+    foreach ($plan['keep'] as $id => $n) $sort->execute([$n, $id]);
+    $ins = $db->prepare('INSERT INTO slots(poll_id, kind, start_utc, date, duration_min, sort) VALUES(?,?,?,?,?,?)');
+    foreach ($plan['add'] as $s) $ins->execute([$pollId, $s['kind'], $s['start_utc'], $s['date'], $s['duration_min'], $s['sort']]);
+    $delVotes = $db->prepare('DELETE FROM responses WHERE slot_id = ?');
+    $delSlot = $db->prepare('DELETE FROM slots WHERE id = ?');
+    foreach ($plan['drop'] as $s) {
+        $delVotes->execute([(int)$s['id']]);
+        $delSlot->execute([(int)$s['id']]);
     }
 }
 
@@ -100,8 +177,8 @@ function update_poll(int $pollId, array $data, array $slotRows): void {
         $data['organizer_tz'], !empty($data['blind']) ? 1 : 0, !empty($data['show_individual']) ? 1 : 0, $data['deadline_utc'] ?? null,
         time(), $pollId,
     ]);
-    replace_slots($pollId, $data['organizer_tz'], $slotRows);
-    // Clearing/Reordering slots invalidates a finalized slot that no longer exists.
+    apply_slot_edit($pollId, plan_slot_edit($pollId, $data['organizer_tz'], $slotRows));
+    // A finalized slot that no longer exists is cleared.
     $final = (int)(poll_by_id($pollId)['final_slot_id'] ?? 0);
     if ($final && !slot_by_id($final)) {
         $db->prepare('UPDATE polls SET final_slot_id = NULL WHERE id = ?')->execute([$pollId]);
@@ -116,8 +193,8 @@ function duplicate_poll(int $pollId, int $userId): ?int {
         if ($s['kind'] === 'date') {
             $rows[] = ['kind' => 'date', 'date' => $s['date']];
         } else {
-            $dt = (new DateTime('@' . $s['start_utc']))->setTimezone(new DateTimeZone($poll['organizer_tz']));
-            $rows[] = ['kind' => 'datetime', 'date' => $dt->format('Y-m-d'), 'time' => $dt->format('H:i'), 'duration' => $s['duration_min']];
+            $dt = tz_local((int)$s['start_utc'], $poll['organizer_tz']);
+            $rows[] =['kind' => 'datetime', 'date' => $dt->format('Y-m-d'), 'time' => $dt->format('H:i'), 'duration' => $s['duration_min']];
         }
     }
     return create_poll($userId, [
@@ -276,8 +353,7 @@ function slot_label(array $slot, string $tz): string {
         $d = slot_date_dt($slot) ?? new DateTime('today');
         return $d->format('D, M j') . ' · all day';
     }
-    $dt = (new DateTime('@' . $slot['start_utc']))->setTimezone(new DateTimeZone($tz));
-    return $dt->format('D, M j · g:i A');
+    return tz_local((int)$slot['start_utc'], $tz)->format('D, M j · g:i A');
 }
 
 function client_ip(): string {

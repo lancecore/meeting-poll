@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /* ------------------------------------------------------------------ *
  * Booking pages (Calendly-style 1:1 scheduling). Model functions only;
- * reuses poll.php (local_to_utc, slot_label, client_ip, rate_ok) and
+ * reuses helpers.php (local_to_utc, tz_local) and poll.php (slot_label, client_ip, rate_ok) and
  * ics.php / mailer.php / notify.php helpers via synthesized poll+slot
  * arrays so nothing in those files needs to change.
  * ------------------------------------------------------------------ */
@@ -174,7 +174,7 @@ function booking_conflicts(int $start, int $end, int $bufferMin, array $busy): b
  */
 function booking_open_slots(array $page, ?int $now = null): array {
     $now = $now ?? time();
-    $tz = new DateTimeZone((string)$page['tz']);
+    $tz = (string)$page['tz'];
     $dur = max(1, (int)$page['duration_min']);
     $step = $dur * 60;
     $buffer = max(0, (int)$page['buffer_min']);
@@ -184,7 +184,7 @@ function booking_open_slots(array $page, ?int $now = null): array {
     // Build ['Y-m-d' => [[start,end],...]] of candidate windows plus an optional upper bound.
     $limit = null;
     if ($isCal) {
-        $today = (new DateTime('@' . $now))->setTimezone($tz)->format('Y-m-d');
+        $today = booking_today($page, $now);
         $dates = [];
         foreach (booking_windows_day_map((int)$page['id']) as $day => $ranges) {
             if ($day >= $today) $dates[$day] = $ranges; // placed dates in the past never generate
@@ -194,8 +194,8 @@ function booking_open_slots(array $page, ?int $now = null): array {
         if (!$avail) return [];
         $horizon = max(1, (int)$page['horizon_days']);
         $limit = $now + $horizon * 86400;
-        $cursor = (new DateTime('@' . $now))->setTimezone($tz);
-        $cursor->setTime(0, 0, 0);
+        // Only the starting date comes from the zone; stepping is plain date arithmetic.
+        $cursor = new DateTime(booking_today($page, $now) . ' 00:00:00', new DateTimeZone('UTC'));
         $dates = [];
         for ($i = 0; $i <= $horizon; $i++) {
             $wd = (int)$cursor->format('w');
@@ -214,8 +214,9 @@ function booking_open_slots(array $page, ?int $now = null): array {
     foreach ($dates as $dateStr => $ranges) {
         if (isset($blockedOrg[$dateStr]) || isset($blockedPage[$dateStr])) continue;
         foreach ($ranges as $range) {
-            $ws = (new DateTime($dateStr . ' ' . $range[0], $tz))->getTimestamp();
-            $we = (new DateTime($dateStr . ' ' . $range[1], $tz))->getTimestamp();
+            $ws = local_to_utc($dateStr . ' ' . $range[0], $tz);
+            $we = local_to_utc($dateStr . ' ' . $range[1], $tz);
+            if ($ws === null || $we === null) continue;
             for ($t = $ws; $t + $step <= $we; $t += $step) {
                 if ($t < $earliest) continue;
                 if ($limit !== null && $t >= $limit) continue;
@@ -281,10 +282,9 @@ function booking_when(array $b): string {
 
 /** Group open slots by day (in the given tz) for the public list. */
 function booking_group_by_day(array $slots, string $tz): array {
-    $zone = new DateTimeZone($tz);
     $g = [];
     foreach ($slots as $s) {
-        $d = (new DateTime('@' . $s['start_utc']))->setTimezone($zone);
+        $d = tz_local((int)$s['start_utc'], $tz);
         $key = $d->format('Y-m-d');
         if (!isset($g[$key])) $g[$key] = ['label' => $d->format('l, M j'), 'slots' => []];
         $g[$key]['slots'][] = $s;

@@ -3,10 +3,11 @@
 $isEdit = !empty($poll['id']);
 $action = $isEdit ? url('/polls/' . $poll['id'] . '/edit') : url('/polls/new');
 $tz = $poll['organizer_tz'] ?? setting('default_tz', 'UTC');
-$deadlineDate = $deadlineTime = '';
+$deadlineDate = $deadlineTime = $deadlineWas = '';
 if (!empty($poll['deadline_utc'])) {
-    $d = (new DateTime('@' . $poll['deadline_utc']))->setTimezone(new DateTimeZone($tz));
+    $d = tz_local((int)$poll['deadline_utc'], $tz);
     $deadlineDate = $d->format('Y-m-d'); $deadlineTime = $d->format('H:i');
+    $deadlineWas = edit_stamp((int)$poll['deadline_utc'], $tz);
 }
 ?>
 <div class="page-head"><h1><?= $isEdit ? 'Edit poll' : 'New poll' ?></h1></div>
@@ -29,9 +30,9 @@ if (!empty($poll['deadline_utc'])) {
     <label>Your timezone
       <select name="organizer_tz" data-tz-select <?= $isEdit ? '' : 'data-autotz' ?>>
         <?php foreach (common_timezones() as $z): ?>
-          <option value="<?= e($z) ?>" <?= $z === $tz ? 'selected' : '' ?>><?= e($z) ?></option>
+          <option value="<?= e($z) ?>" <?= $z === $tz ? 'selected' : '' ?>><?= e(tz_label($z)) ?></option>
         <?php endforeach; ?>
-        <?php if (!in_array($tz, common_timezones(), true)): ?><option value="<?= e($tz) ?>" selected><?= e($tz) ?></option><?php endif; ?>
+        <?php if (!in_array($tz, common_timezones(), true)): ?><option value="<?= e($tz) ?>" selected><?= e(tz_label($tz)) ?></option><?php endif; ?>
       </select>
     </label>
   </div>
@@ -39,6 +40,7 @@ if (!empty($poll['deadline_utc'])) {
   <fieldset class="slots">
     <legend>Proposed times</legend>
     <p class="muted small">Add the time options people will vote on. Times are entered in your timezone above; participants see them converted to theirs.</p>
+    <?php if ($isEdit): ?><p class="muted small">If you change the time zone, each time stays at the same moment and keeps its votes; the times shown here switch to the new zone after you save. Any time you retype is read in the new zone.</p><?php endif; ?>
     <div data-slot-list class="slot-list">
       <?php $rows = $slotRows ?: [['kind' => 'datetime', 'date' => '', 'time' => '', 'duration' => 60]];
       foreach ($rows as $r): ?>
@@ -50,10 +52,14 @@ if (!empty($poll['deadline_utc'])) {
           <input type="date" name="slot_date[]" value="<?= e($r['date'] ?? '') ?>" aria-label="Date">
           <input type="time" name="slot_time[]" value="<?= e($r['time'] ?? '') ?>" aria-label="Time" <?= ($r['kind'] ?? '') === 'date' ? 'hidden' : '' ?>>
           <select name="slot_dur[]" aria-label="Duration" <?= ($r['kind'] ?? '') === 'date' ? 'hidden' : '' ?>>
-            <?php foreach ([15 => '15m', 30 => '30m', 60 => '1h', 90 => '1.5h', 120 => '2h', 180 => '3h'] as $m => $lbl): ?>
+            <?php $durs = [15 => '15m', 30 => '30m', 60 => '1h', 90 => '1.5h', 120 => '2h', 180 => '3h'];
+            // A stored length outside the list must round-trip, or a title-only edit would retime the slot.
+            if (!isset($durs[(int)($r['duration'] ?? 60)])) $durs[(int)$r['duration']] = (int)$r['duration'] . 'm';
+            foreach ($durs as $m => $lbl): ?>
               <option value="<?= $m ?>" <?= (int)($r['duration'] ?? 60) === $m ? 'selected' : '' ?>><?= $lbl ?></option>
             <?php endforeach; ?>
           </select>
+          <input type="hidden" name="slot_was[]" value="<?= e($r['was'] ?? '') ?>">
           <button type="button" class="icon-btn" data-slot-remove aria-label="Remove time">✕</button>
         </div>
       <?php endforeach; ?>
@@ -79,6 +85,7 @@ if (!empty($poll['deadline_utc'])) {
         <label>Deadline time
           <input type="time" name="deadline_time" value="<?= e($deadlineTime) ?>">
         </label>
+        <input type="hidden" name="deadline_was" value="<?= e($deadlineWas) ?>">
       </div>
       <p class="muted small">After the deadline the poll closes automatically.</p>
     </div>
@@ -103,6 +110,7 @@ if (!empty($poll['deadline_utc'])) {
       <option value="60" selected>1h</option><option value="90">1.5h</option>
       <option value="120">2h</option><option value="180">3h</option>
     </select>
+    <input type="hidden" name="slot_was[]" value="">
     <button type="button" class="icon-btn" data-slot-remove aria-label="Remove time">✕</button>
   </div>
 </template>

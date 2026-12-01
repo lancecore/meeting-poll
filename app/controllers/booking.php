@@ -108,7 +108,7 @@ function booking_index(): void {
         'me' => $u,
         'pages' => booking_pages_for_user((int)$u['id']),
         'bookings' => bookings_for_user((int)$u['id']),
-        'daysoff' => blocked_dates_for_user((int)$u['id']),
+        'daysoff' => blocked_dates_for_user((int)$u['id']), 'bcNotice' => bc_notice($u),
     ]);
 }
 
@@ -184,7 +184,7 @@ function booking_update(string $id): void {
  */
 function booking_month(string $id): void {
     [, $page] = own_booking_page($id);
-    $tz = new DateTimeZone((string)$page['tz']);
+    $tz = (string)$page['tz'];
     $today = booking_today($page);
 
     $m = (string)param('month', substr($today, 0, 7));
@@ -192,18 +192,18 @@ function booking_month(string $id): void {
     $weeks = booking_month_weeks($m . '-01');
 
     // Grid bounds in UTC: first shown day 00:00 through the day after the last shown day 00:00.
-    $fromUtc = (new DateTime($weeks[0][0] . ' 00:00:00', $tz))->getTimestamp();
-    $toUtc = (new DateTime(booking_shift_date($weeks[count($weeks) - 1][6], 1) . ' 00:00:00', $tz))->getTimestamp();
+    $fromUtc = (int)local_to_utc($weeks[0][0] . ' 00:00:00', $tz);
+    $toUtc = (int)local_to_utc(booking_shift_date($weeks[count($weeks) - 1][6], 1) . ' 00:00:00', $tz);
 
     $booked = [];
     foreach (bookings_for_page_between((int)$page['id'], $fromUtc, $toUtc) as $b) {
-        $d = (new DateTime('@' . $b['start_utc']))->setTimezone($tz);
+        $d = tz_local((int)$b['start_utc'], $tz);
         $booked[$d->format('Y-m-d')][] = ['time' => $d->format('g:i A'), 'b' => $b];
     }
 
     $openCount = [];
     foreach (booking_open_slots($page) as $s) {
-        $day = (new DateTime('@' . $s['start_utc']))->setTimezone($tz)->format('Y-m-d');
+        $day = tz_local((int)$s['start_utc'], $tz)->format('Y-m-d');
         $openCount[$day] = ($openCount[$day] ?? 0) + 1;
     }
 
@@ -240,29 +240,6 @@ function collect_week_windows(): array {
         if ($ranges) $out[$day] = $ranges;
     }
     return $out;
-}
-
-/** Validate submitted week windows. Same HH:MM / end>start / no-overlap rules as weekly pages,
- *  plus a refusal to place availability on a date already in the past ($todayStr, page tz). */
-function validate_week_windows(array $dateRanges, string $todayStr): ?string {
-    $re = '/^([01]\d|2[0-3]):[0-5]\d$/';
-    foreach ($dateRanges as $day => $ranges) {
-        if (!$ranges) continue;
-        if ((string)$day < $todayStr) return 'Availability cannot be added to a date in the past.';
-        $mins = [];
-        foreach ($ranges as $r) {
-            if (!preg_match($re, $r[0]) || !preg_match($re, $r[1])) return 'Please enter valid start and end times (HH:MM).';
-            $sm = booking_hm_to_min($r[0]);
-            $em = booking_hm_to_min($r[1]);
-            if ($em <= $sm) return 'Each availability end time must be after its start time.';
-            $mins[] = [$sm, $em];
-        }
-        usort($mins, function ($a, $b) { return $a[0] <=> $b[0]; });
-        for ($i = 1; $i < count($mins); $i++) {
-            if ($mins[$i][0] < $mins[$i - 1][1]) return 'Availability ranges within a day must not overlap.';
-        }
-    }
-    return null;
 }
 
 function booking_save_week(string $id): void {

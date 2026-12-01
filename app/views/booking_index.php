@@ -12,6 +12,7 @@ $upcoming = array_reverse($upcoming); // soonest first
   <h1>Booking pages</h1>
   <a class="btn" href="<?= url('/booking/new') ?>">+ New booking page</a>
 </div>
+<?php $back = '/booking'; include __DIR__ . '/_bc_notice.php'; ?>
 
 <?php if (!$pages): ?>
   <div class="card empty">

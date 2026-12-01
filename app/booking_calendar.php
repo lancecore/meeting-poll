@@ -17,7 +17,7 @@ function booking_is_calendar(array $page): bool {
 /** Today's date ('Y-m-d') in the page's own timezone — the boundary for "past". */
 function booking_today(array $page, ?int $now = null): string {
     $now = $now ?? time();
-    return (new DateTime('@' . $now))->setTimezone(new DateTimeZone((string)$page['tz']))->format('Y-m-d');
+    return tz_local($now, (string)$page['tz'])->format('Y-m-d');
 }
 
 /* ---------------- Week arithmetic (Mon-first, matches booking_weekdays) ---------------- */
@@ -103,6 +103,29 @@ function copy_previous_week(int $pageId, string $targetMonday, string $todayStr)
         booking_set_date_windows($pageId, $td, $map[$source[$i]] ?? []);
     }
     return ['ok' => true];
+}
+
+/** Validate submitted week windows. Same HH:MM / end>start / no-overlap rules as weekly pages,
+ *  plus a refusal to place availability on a date already in the past ($todayStr, page tz). */
+function validate_week_windows(array $dateRanges, string $todayStr): ?string {
+    $re = '/^([01]\d|2[0-3]):[0-5]\d$/';
+    foreach ($dateRanges as $day => $ranges) {
+        if (!$ranges) continue;
+        if ((string)$day < $todayStr) return 'Availability cannot be added to a date in the past.';
+        $mins = [];
+        foreach ($ranges as $r) {
+            if (!preg_match($re, $r[0]) || !preg_match($re, $r[1])) return 'Please enter valid start and end times (HH:MM).';
+            $sm = booking_hm_to_min($r[0]);
+            $em = booking_hm_to_min($r[1]);
+            if ($em <= $sm) return 'Each availability end time must be after its start time.';
+            $mins[] = [$sm, $em];
+        }
+        usort($mins, function ($a, $b) { return $a[0] <=> $b[0]; });
+        for ($i = 1; $i < count($mins); $i++) {
+            if ($mins[$i][0] < $mins[$i - 1][1]) return 'Availability ranges within a day must not overlap.';
+        }
+    }
+    return null;
 }
 
 /* ---------------- Organizer month calendar ---------------- */

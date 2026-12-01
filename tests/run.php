@@ -24,7 +24,9 @@ require APP_DIR . '/notify.php'; // add_invites / invites_for_poll (cascade-dele
 require APP_DIR . '/controllers/auth.php'; // reset_user_for_token (invite + reset links)
 require APP_DIR . '/controllers/booking.php'; // collect_booking_data (input-clamp checks)
 require APP_DIR . '/controllers/polls.php'; // responses_map (used by public_poll_rows)
+require APP_DIR . '/controllers/poll_export.php'; // CSV / Word / Excel exports
 require APP_DIR . '/controllers/public.php'; // public_poll_rows (individual-results assembly)
+require APP_DIR . '/controllers/notice.php'; // bc_notice (BC time zone banner)
 date_default_timezone_set('UTC');
 session_start(); // before any output; needed by the keep-input checks below
 
@@ -663,6 +665,8 @@ ok(str_contains(ics_for_slot($sdPoll, $sdLegacy), 'DTSTART;VALUE=DATE:' . date('
 ok(str_contains(gcal_link($sdPoll, $sdLegacy), 'dates=' . date('Ymd')), 'legacy slot date does not throw in the Google Calendar link');
 ok(str_contains(outlook_link($sdPoll, $sdLegacy), 'startdt=' . date('Y-m-d')), 'legacy slot date does not throw in the Outlook link');
 ok(str_contains(slot_label($sdLegacy, 'UTC'), 'all day'), 'legacy slot date still renders a label');
+
+require __DIR__ . '/bc_time_and_edits.php';
 
 echo "\n$pass passed, $fail failed\n";
 @unlink($tmp); @unlink($tmp . '-wal'); @unlink($tmp . '-shm');

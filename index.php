@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/app/bootstrap.php';
 require __DIR__ . '/app/view.php';
-foreach (['auth', 'polls', 'public', 'settings', 'booking'] as $c) {
+foreach (['auth', 'polls', 'poll_export', 'public', 'settings', 'booking', 'notice'] as $c) {
     require __DIR__ . "/app/controllers/$c.php";
 }
 
@@ -18,6 +18,7 @@ $routes = [
     ['GET',  '/reset',                             'reset_form'],
     ['POST', '/reset',                             'reset_submit'],
     ['GET',  '/dashboard',                         'dashboard'],
+    ['POST', '/notice/bc/dismiss',                 'bc_notice_dismiss'],
     ['GET',  '/profile',                           'profile_form'],
     ['POST', '/profile',                           'profile_save'],
     ['GET',  '/polls/new',                         'poll_new'],

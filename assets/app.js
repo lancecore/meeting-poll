@@ -27,8 +27,21 @@
   }
   var viewerTz = storedTz() || detectTz();
 
+  /* British Columbia rule, the browser copy of the one in app/helpers.php. BC's 2026-03-08
+     spring forward (10:00 UTC) was its last clock change; it stays on UTC-7 from then on.
+     Checked against IANA tzdb 2026f. Browsers with older data still move America/Vancouver
+     back to UTC-8 each November, so every conversion goes through zoneAt(). */
+  var BC_TZ = 'America/Vancouver';
+  var BC_FIXED_FROM = Date.UTC(2026, 2, 8, 10);
+  function zoneAt(tz, ms) {
+    return tz === BC_TZ && ms >= BC_FIXED_FROM ? 'Etc/GMT+7' : tz; // Etc signs are inverted: GMT+7 is UTC-7
+  }
+  function tzLabel(tz) {
+    return tz === BC_TZ ? 'Pacific Time, BC (no clock change)' : tz.replace(/_/g, ' ');
+  }
+
   function tzList() {
-    var base = ['UTC','Pacific/Honolulu','America/Anchorage','America/Los_Angeles','America/Denver',
+    var base = ['UTC','Pacific/Honolulu','America/Anchorage',BC_TZ,'America/Los_Angeles','America/Denver',
       'America/Chicago','America/New_York','America/Sao_Paulo','Europe/London','Europe/Paris',
       'Europe/Berlin','Europe/Athens','Africa/Lagos','Africa/Johannesburg','Asia/Dubai','Asia/Kolkata',
       'Asia/Bangkok','Asia/Shanghai','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'];
@@ -44,7 +57,7 @@
     try {
       var s = new Intl.DateTimeFormat(undefined, {
         weekday: 'short', month: 'short', day: 'numeric',
-        hour: 'numeric', minute: '2-digit', timeZone: viewerTz
+        hour: 'numeric', minute: '2-digit', timeZone: zoneAt(viewerTz, ms)
       }).format(d);
       return s.replace(/,([^,]*)$/, ' ·$1');
     } catch (_) { return d.toUTCString(); }
@@ -61,7 +74,7 @@
     var pickers = document.querySelectorAll('[data-tz-picker]');
     if (!pickers.length) return;
     var opts = tzList().map(function (z) {
-      return '<option value="' + z + '"' + (z === viewerTz ? ' selected' : '') + '>' + z.replace(/_/g, ' ') + '</option>';
+      return '<option value="' + z + '"' + (z === viewerTz ? ' selected' : '') + '>' + tzLabel(z) + '</option>';
     }).join('');
     pickers.forEach(function (sel) {
       var wrap = sel.closest('.tz-pick');
